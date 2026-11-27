@@ -12,6 +12,8 @@ use std::thread;
 use time::OffsetDateTime;
 use time::macros::format_description;
 
+mod http_server;
+
 #[derive(Debug)]
 struct Request {
     method: String,
@@ -31,6 +33,8 @@ const SERVER_NAME: &str = "matheus-server/0.1.0";
 const CRLF: &str = "\r\n";
 
 fn main() {
+    let server = http_server::Server::new();
+    server.listen();
     let listener = TcpListener::bind("127.0.0.1:7878").unwrap();
 
     for stream in listener.incoming() {
