@@ -9,29 +9,32 @@ use std::{
     thread,
 };
 
-mod constants;
-mod request;
-mod response;
-mod route;
+use std::sync::Arc;
+
+pub mod constants;
+pub mod request;
+pub mod response;
+pub mod route;
 mod utils;
 
-pub use constants::*;
-pub use request::Request;
-pub use response::Response;
-pub use route::Route;
+use constants::*;
+use request::Request;
+use response::Response;
+use route::Route;
 
 pub struct Server {
     port: u16,
+    routes: HashMap<Route, fn() -> Response>,
 }
 
 impl Server {
-    fn handle_connection(stream: &mut TcpStream) {
+    fn handle_connection(&self, stream: &mut TcpStream) {
         println!("Handling connection");
 
         let request = Self::read_request(&stream).unwrap();
         println!("{:#?}", request);
 
-        let response = Self::handle_request(&request).unwrap();
+        let response = self.handle_request(&request).unwrap();
 
         let response = format!(
             "HTTP/1.1 {} {}{}\
@@ -117,40 +120,40 @@ impl Server {
         });
     }
 
-    fn handle_request(request: &Request) -> Result<Response, std::io::Error> {
-        return match (request.method.as_str(), request.target.as_str()) {
-            ("GET", "/") => {
-                let index_page = Self::get_index()?;
-                Ok(Response {
-                    status: 200,
-                    body: index_page,
-                })
-            }
-
-            _ => Ok(Response {
-                status: 404,
-                body: String::new(),
-            }),
+    fn handle_request(&self, request: &Request) -> Result<Response, std::io::Error> {
+        let route = Route {
+            method: request.method.clone(),
+            path: request.target.clone(),
         };
+
+        let response = self.routes[&route]();
+        Ok(response)
     }
 
     fn get_index() -> Result<String, std::io::Error> {
         return fs::read_to_string("resources/index.html");
     }
 
-    pub fn new() -> Server {
-        Server { port: 7878 }
+    pub fn new(port: u16) -> Server {
+        Server {
+            port: port,
+            routes: HashMap::new(),
+        }
     }
 
-    pub fn add_routes(self, routes: HashMap<Route, fn() -> Response>) {}
+    pub fn add_routes(&mut self, routes: HashMap<Route, fn() -> Response>) {
+        self.routes = routes
+    }
 
-    pub fn listen(self) -> Result<(), String> {
-        let listener = TcpListener::bind(format!("127.0.0.1:{}", self.port)).unwrap();
+    pub fn listen(self: Arc<Self>) -> Result<(), std::io::Error> {
+        let listener = TcpListener::bind(format!("127.0.0.1:{}", self.port))?;
 
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
+            let server = Arc::clone(&self);
+
             // TODO: Implement thread pool
-            thread::spawn(move || Self::handle_connection(&mut stream));
+            thread::spawn(move || server.handle_connection(&mut stream));
         }
 
         Ok(())
