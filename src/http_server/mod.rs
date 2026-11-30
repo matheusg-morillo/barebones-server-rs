@@ -36,12 +36,7 @@ pub struct Server {
 
 impl Server {
     fn handle_connection(&self, stream: &mut TcpStream) -> Result<(), Error> {
-        println!("Handling connection");
-
-        let request = Self::read_request(&stream).unwrap();
-        println!("{:#?}", request);
-
-        let response = self.handle_request(&request).unwrap();
+        let response: Response = self.get_response(stream);
 
         let response = format!(
             "HTTP/1.1 {} {}{}\
@@ -73,6 +68,21 @@ impl Server {
         );
 
         Ok(stream.write_all(response.as_bytes())?)
+    }
+
+    fn get_response(&self, stream: &mut TcpStream) -> Response {
+        let response: Response;
+        let request = match Self::read_request(&stream) {
+            Ok(x) => x,
+            Err(_) => return Self::internal_server_error_fallback(),
+        };
+
+        response = match self.handle_request(&request) {
+            Ok(resp) => resp,
+            Err(_) => Self::internal_server_error_fallback(),
+        };
+
+        return response;
     }
 
     fn read_request(stream: &TcpStream) -> Result<Request, &'static str> {
@@ -147,6 +157,14 @@ impl Server {
     fn not_found_fallback() -> Response {
         Response {
             status: 404,
+            body: String::new(),
+            headers: None,
+        }
+    }
+
+    fn internal_server_error_fallback() -> Response {
+        Response {
+            status: 500,
             body: String::new(),
             headers: None,
         }
