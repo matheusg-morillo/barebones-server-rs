@@ -1,4 +1,8 @@
-use core::str::Split;
+use core::{
+    option::Option::None,
+    result::Result::{self, Err, Ok},
+    str::Split,
+};
 use std::{
     collections::HashMap,
     fs,
@@ -6,6 +10,7 @@ use std::{
     io::BufReader,
     io::Write,
     net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
     thread,
 };
 
@@ -25,6 +30,7 @@ use route::Route;
 pub struct Server {
     port: u16,
     routes: HashMap<Route, fn() -> Response>,
+    static_dir: String,
 }
 
 impl Server {
@@ -120,29 +126,55 @@ impl Server {
         });
     }
 
+    fn try_static(&self, path: &str) -> Option<Response> {
+        let path = Path::new(&self.static_dir).join(path.trim_start_matches("/"));
+
+        if !path.exists() {
+            return None;
+        }
+
+        match fs::read_to_string(path) {
+            Ok(content) => Some(Response {
+                status: 200,
+                body: content,
+                headers: None,
+            }),
+            _ => None,
+        }
+    }
+
     fn handle_request(&self, request: &Request) -> Result<Response, std::io::Error> {
         let route = Route {
             method: request.method.clone(),
             path: request.target.clone(),
         };
 
-        let response = self.routes[&route]();
-        Ok(response)
-    }
+        let response = if route.method == "GET" {
+            match self.try_static(&route.path) {
+                Some(value) => value,
+                None => self.routes[&route](),
+            }
+        } else {
+            self.routes[&route]()
+        };
 
-    fn get_index() -> Result<String, std::io::Error> {
-        return fs::read_to_string("resources/index.html");
+        Ok(response)
     }
 
     pub fn new(port: u16) -> Server {
         Server {
             port: port,
             routes: HashMap::new(),
+            static_dir: String::new(),
         }
     }
 
     pub fn add_routes(&mut self, routes: HashMap<Route, fn() -> Response>) {
         self.routes = routes
+    }
+
+    pub fn serve_static(&mut self, dir: String) {
+        self.static_dir = dir;
     }
 
     pub fn listen(self: Arc<Self>) -> Result<(), std::io::Error> {

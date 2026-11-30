@@ -1,4 +1,4 @@
-use core::convert::From;
+use core::{convert::From, option::Option::None};
 use std::collections::HashMap;
 use std::sync::Arc;
 mod http_server;
@@ -9,6 +9,7 @@ fn handle_get() -> http_server::response::Response {
     http_server::response::Response {
         status: 200,
         body: String::new(),
+        headers: None,
     }
 }
 
@@ -21,7 +22,7 @@ fn main() {
         },
         handle_get as fn() -> Response,
     )]);
-
     server.add_routes(routes);
+    server.serve_static(String::from("resources"));
     let _ = Arc::new(server).listen();
 }
