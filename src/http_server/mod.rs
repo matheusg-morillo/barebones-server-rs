@@ -8,9 +8,10 @@ use std::{
     fs,
     io::BufRead,
     io::BufReader,
+    io::Error,
     io::Write,
     net::{TcpListener, TcpStream},
-    path::{Path, PathBuf},
+    path::Path,
     thread,
 };
 
@@ -34,7 +35,7 @@ pub struct Server {
 }
 
 impl Server {
-    fn handle_connection(&self, stream: &mut TcpStream) {
+    fn handle_connection(&self, stream: &mut TcpStream) -> Result<(), Error> {
         println!("Handling connection");
 
         let request = Self::read_request(&stream).unwrap();
@@ -71,7 +72,7 @@ impl Server {
             response.body,
         );
 
-        stream.write_all(response.as_bytes()).unwrap();
+        Ok(stream.write_all(response.as_bytes())?)
     }
 
     fn read_request(stream: &TcpStream) -> Result<Request, &'static str> {
@@ -143,19 +144,36 @@ impl Server {
         }
     }
 
+    fn not_found_fallback() -> Response {
+        Response {
+            status: 404,
+            body: String::new(),
+            headers: None,
+        }
+    }
+
     fn handle_request(&self, request: &Request) -> Result<Response, std::io::Error> {
         let route = Route {
             method: request.method.clone(),
             path: request.target.clone(),
         };
+        let route_exists = self.routes.contains_key(&route);
 
         let response = if route.method == "GET" {
             match self.try_static(&route.path) {
                 Some(value) => value,
-                None => self.routes[&route](),
+                None => {
+                    if route_exists {
+                        self.routes[&route]()
+                    } else {
+                        Self::not_found_fallback()
+                    }
+                }
             }
-        } else {
+        } else if self.routes.contains_key(&route) {
             self.routes[&route]()
+        } else {
+            Self::not_found_fallback()
         };
 
         Ok(response)
